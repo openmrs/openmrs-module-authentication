@@ -141,6 +141,8 @@ public class TwoFactorAuthenticationSchemeIntegrationTest extends BaseModuleWebC
 			Context.clearSession();
 			
 			User userWithScheme = Context.getUserService().getUser(1);
+			userWithScheme.getUserProperties().size();
+			Context.evictFromSession(userWithScheme);
 			scheme.removeSecondaryAuthenticationSchemeForUser(userWithScheme, "totp");
 			Context.flushSession();
 			Context.clearSession();
@@ -161,6 +163,8 @@ public class TwoFactorAuthenticationSchemeIntegrationTest extends BaseModuleWebC
 			Context.clearSession();
 			
 			User userWithSchemes = Context.getUserService().getUser(1);
+			userWithSchemes.getUserProperties().size();
+			Context.evictFromSession(userWithSchemes);
 			scheme.removeSecondaryAuthenticationSchemeForUser(userWithSchemes, "totp");
 			Context.flushSession();
 			Context.clearSession();

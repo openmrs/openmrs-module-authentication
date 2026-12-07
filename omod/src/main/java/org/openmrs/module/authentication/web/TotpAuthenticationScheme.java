@@ -319,7 +319,8 @@ public class TotpAuthenticationScheme extends WebAuthenticationScheme implements
 	}
 	
 	/**
-	 * Removes the user's configured TOTP secret by un-enrolling them from TOTP two-factor authentication.
+	 * Verifies the current TOTP code from the configured header and removes the user's configured
+	 * TOTP secret by un-enrolling them from TOTP two-factor authentication.
 	 * Also, removes any in-progress pending enrollment session attributes.
 	 */
 	@Override
@@ -331,6 +332,17 @@ public class TotpAuthenticationScheme extends WebAuthenticationScheme implements
 		
 		if (isUserConfigurationRequired(user)) {
 			throw new EnrollmentException("authentication.error.noSecretConfiguredForUser");
+		}
+		
+		String headerName = StringUtils.isNotBlank(codeHeader) ? codeHeader : "X-Totp-Code";
+		String code = request == null ? null : request.getHeader(headerName);
+		
+		if (StringUtils.isBlank(code)) {
+			throw new EnrollmentException("authentication.error.requiredVerificationCode");
+		}
+		
+		if (!verifyCode(Security.decrypt(user.getUserProperty(getSecretUserPropertyName())), code)) {
+			throw new EnrollmentException("authentication.error.invalidCodeEntered");
 		}
 		
 		removeSecretFromUserProperties(user);
