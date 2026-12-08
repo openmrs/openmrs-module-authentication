@@ -126,6 +126,36 @@ public class TwoFactorAuthenticationSchemeIntegrationTest extends BaseModuleWebC
 	}
 	
 	@Nested
+	@DisplayName("removeEnrollment")
+	class RemoveEnrollment {
+		
+		@Test
+		@DisplayName("should remove a secret saved after the session's login")
+		void shouldRemoveSecretSavedAfterSessionLogin() throws Exception {
+			MockTotpAuthenticationScheme scheme = new MockTotpAuthenticationScheme();
+			scheme.configure("totp", new Properties());
+			
+			User sessionUser = Context.getAuthenticatedUser();
+			sessionUser.getUserProperties().size();
+			Context.evictFromSession(sessionUser);
+			
+			User separateUserCopy = Context.getUserService().getUser(sessionUser.getUserId());
+			Context.getUserService().setUserProperty(separateUserCopy, scheme.getSecretUserPropertyName(), Security.encrypt("OMRS12345678"));
+			Context.flushSession();
+			Context.clearSession();
+			
+			MockHttpServletRequest req = new MockHttpServletRequest();
+			req.addHeader("X-Totp-Code", "OMRS12345678");
+			scheme.removeEnrollment(req);
+			Context.flushSession();
+			Context.clearSession();
+			
+			User freshUser = Context.getUserService().getUser(sessionUser.getUserId());
+			assertFalse(freshUser.getUserProperties().containsKey(scheme.getSecretUserPropertyName()));
+		}
+	}
+	
+	@Nested
 	@DisplayName("removeSecondaryAuthenticationSchemeForUser")
 	class RemoveSecondaryAuthenticationSchemeForUser {
 		
