@@ -386,9 +386,11 @@ public class TotpAuthenticationSchemeTest extends BaseWebAuthenticationTest {
 	public void shouldThrowExceptionIfNoSecretConfiguredInRemoveEnrollment() {
 		Context.setUserContext(new MockUserContext(candidateUser));
 		
-		assertThrows(EnrollmentException.class, () -> {
+		EnrollmentException e = assertThrows(EnrollmentException.class, () -> {
 			authenticationScheme.removeEnrollment(request);
 		});
+		
+		assertThat(e.getMessage(), equalTo("authentication.error.noSecretConfiguredForUser"));
 	}
 	
 	@Test
@@ -417,9 +419,11 @@ public class TotpAuthenticationSchemeTest extends BaseWebAuthenticationTest {
 		Context.setUserContext(new MockUserContext(candidateUser));
 		candidateUser.setUserProperty(authenticationScheme.getSecretUserPropertyName(), Security.encrypt("OMRS12345678"));
 		
-		assertThrows(EnrollmentException.class, () -> {
+		EnrollmentException e = assertThrows(EnrollmentException.class, () -> {
 			authenticationScheme.removeEnrollment(request);
 		});
+		
+		assertThat(e.getMessage(), equalTo("authentication.error.requiredVerificationCode"));
 		assertThat(candidateUser.getUserProperties().containsKey(authenticationScheme.getSecretUserPropertyName()), equalTo(true));
 	}
 	
@@ -429,9 +433,10 @@ public class TotpAuthenticationSchemeTest extends BaseWebAuthenticationTest {
 		candidateUser.setUserProperty(authenticationScheme.getSecretUserPropertyName(), Security.encrypt("OMRS12345678"));
 		request.addHeader("X-Totp-Code", "invalid_code");
 		
-		assertThrows(EnrollmentException.class, () -> {
+		EnrollmentException e = assertThrows(EnrollmentException.class, () -> {
 			authenticationScheme.removeEnrollment(request);
 		});
+		assertThat(e.getMessage(), equalTo("authentication.error.invalidCodeEntered"));
 		assertThat(candidateUser.getUserProperties().containsKey(authenticationScheme.getSecretUserPropertyName()), equalTo(true));
 	}
 	
@@ -448,10 +453,12 @@ public class TotpAuthenticationSchemeTest extends BaseWebAuthenticationTest {
 		request.addHeader("X-Totp-Code", "invalid_code");
 		
 		TwoFactorEnrollmentController controller = new TwoFactorEnrollmentController();
-		assertThrows(IllegalRequestException.class, () -> {
+		
+		IllegalRequestException e = assertThrows(IllegalRequestException.class, () -> {
 			controller.deleteEnrollment("totp", request);
 		});
 		
+		assertThat(e.getMessage(), equalTo("authentication.error.invalidCodeEntered"));
 		assertThat(candidateUser.getUserProperties().containsKey(authenticationScheme.getSecretUserPropertyName()), equalTo(true));
 		assertThat(candidateUser.getUserProperty(TwoFactorAuthenticationScheme.USER_PROPERTY_SECONDARY_TYPE), equalTo("totp"));
 		assertThat(candidateUser.getUserProperties().containsKey("authentication.twoFactor.rememberMe.series123"), equalTo(true));

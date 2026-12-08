@@ -35,11 +35,13 @@ import org.openmrs.module.authentication.AuthenticationCredentials;
 import org.openmrs.module.authentication.AuthenticationUtil;
 import org.openmrs.module.authentication.EnrollmentException;
 import org.openmrs.module.authentication.UserLogin;
+import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.util.Security;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
@@ -329,6 +331,17 @@ public class TotpAuthenticationScheme extends WebAuthenticationScheme implements
 		if (user == null) {
 			throw new APIAuthenticationException("authentication.error.mustBeAuthenticatedToEnroll");
 		}
+		
+		Locale locale = Context.getLocale();
+		Context.addProxyPrivilege(PrivilegeConstants.GET_USERS);
+		try {
+			Context.refreshAuthenticatedUser();
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.GET_USERS);
+			Context.setLocale(locale);
+		}
+		
+		user = Context.getAuthenticatedUser();
 		
 		if (isUserConfigurationRequired(user)) {
 			throw new EnrollmentException("authentication.error.noSecretConfiguredForUser");
