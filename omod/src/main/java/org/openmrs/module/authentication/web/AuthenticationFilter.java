@@ -182,7 +182,24 @@ public class AuthenticationFilter implements Filter {
 			}
 		}
 		finally {
+			recordSessionLocation();
 			UserLoginTracker.removeLoginFromThread();
+		}
+	}
+
+	/**
+	 * Records the session location of an authenticated user on their UserLogin.  This is done after the request, as
+	 * the session location can be set at login or changed by any request.
+	 */
+	protected void recordSessionLocation() {
+		UserLogin userLogin = UserLoginTracker.getLoginOnThread();
+		try {
+			if (userLogin != null && Context.isSessionOpen() && Context.isAuthenticated()) {
+				userLogin.setSessionLocationId(Context.getUserContext().getLocationId());
+			}
+		}
+		catch (Exception e) {
+			log.debug("Unable to record the session location", e);
 		}
 	}
 

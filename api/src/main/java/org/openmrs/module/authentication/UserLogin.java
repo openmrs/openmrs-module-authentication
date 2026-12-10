@@ -52,6 +52,7 @@ public class UserLogin implements Serializable {
     private String httpSessionId;
     private String ipAddress;
     private String username;
+    private Integer sessionLocationId;
     private List<AuthenticationEvent> events = new ArrayList<>();
     protected User user;
     private final Map<String, AuthenticationCredentials> unvalidatedCredentials = Collections.synchronizedMap(new HashMap<>());
@@ -138,6 +139,20 @@ public class UserLogin implements Serializable {
      */
     public synchronized void setIpAddress(String ipAddress) {
         this.ipAddress = ipAddress;
+    }
+
+    /**
+     * @return the id of the session location of this login, as of its most recent request, or null if none is set
+     */
+    public Integer getSessionLocationId() {
+        return sessionLocationId;
+    }
+
+    /**
+     * @param sessionLocationId the id of the session location of this login
+     */
+    public synchronized void setSessionLocationId(Integer sessionLocationId) {
+        this.sessionLocationId = sessionLocationId;
     }
 
     /**
