@@ -144,7 +144,7 @@ public class UserLogin implements Serializable {
     /**
      * @return the id of the session location of this login, as of its most recent request, or null if none is set
      */
-    public Integer getSessionLocationId() {
+    public synchronized Integer getSessionLocationId() {
         return sessionLocationId;
     }
 
