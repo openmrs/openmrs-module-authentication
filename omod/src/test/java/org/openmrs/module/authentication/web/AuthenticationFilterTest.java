@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.openmrs.User;
 import org.openmrs.api.context.AuthenticationScheme;
 import org.openmrs.api.context.Context;
+import org.openmrs.api.context.UserContext;
 import org.openmrs.api.context.UsernamePasswordAuthenticationScheme;
 import org.openmrs.module.authentication.AuthenticationConfig;
 import org.openmrs.module.authentication.UserLogin;
@@ -27,6 +28,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
 
+import javax.servlet.FilterChain;
 import javax.servlet.http.HttpServletResponse;
 import java.util.Map;
 import java.util.Properties;
@@ -620,11 +622,56 @@ public class AuthenticationFilterTest extends BaseWebAuthenticationTest {
 		assertThat(authenticationSession.getRequestedPage(), nullValue());
 	}
 
+	@Test
+	public void shouldRecordSessionLocationOfAuthenticatedUser() throws Exception {
+		setupTestThatInvokesAuthenticationCheck();
+		authenticationSession.setAuthenticatedUser(user);
+		Context.setUserContext(new AuthenticatedUserContext(user, 1));
+		filter.doFilter(request, response, chain);
+		assertThat(userLogin.getSessionLocationId(), equalTo(1));
+	}
+
+	@Test
+	public void shouldRecordSessionLocationChangedDuringRequest() throws Exception {
+		setupTestThatInvokesAuthenticationCheck();
+		authenticationSession.setAuthenticatedUser(user);
+		Context.setUserContext(new AuthenticatedUserContext(user, 1));
+		FilterChain changeLocation = (req, res) -> Context.getUserContext().setLocationId(2);
+		filter.doFilter(request, response, changeLocation);
+		assertThat(userLogin.getSessionLocationId(), equalTo(2));
+	}
+
+	@Test
+	public void shouldNotRecordSessionLocationIfUserIsNotAuthenticated() throws Exception {
+		setupTestThatInvokesAuthenticationCheck();
+		Context.setUserContext(new AuthenticatedUserContext(null, 1));
+		filter.doFilter(request, response, chain);
+		assertThat(userLogin.getSessionLocationId(), nullValue());
+	}
+
 	@AfterEach
 	@Override
 	public void teardown() {
 		super.teardown();
 		filter.destroy();
 		UserLoginTracker.removeLoginFromThread();
+		Context.clearUserContext();
+	}
+
+	/**
+	 * A UserContext with the given authenticated user (or none) and session location id
+	 */
+	private static class AuthenticatedUserContext extends UserContext {
+		private final User authenticatedUser;
+		public AuthenticatedUserContext(User authenticatedUser, Integer locationId) {
+			super(null);
+			this.authenticatedUser = authenticatedUser;
+			setLocationId(locationId);
+		}
+
+		@Override
+		public User getAuthenticatedUser() {
+			return authenticatedUser;
+		}
 	}
 }
