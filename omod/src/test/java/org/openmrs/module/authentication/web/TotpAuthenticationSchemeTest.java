@@ -22,7 +22,9 @@ import org.openmrs.module.authentication.web.mocks.MockAuthenticationSession;
 import org.openmrs.module.authentication.web.mocks.MockTotpAuthenticationScheme;
 import org.openmrs.module.authentication.web.mocks.MockTwoFactorAuthenticationScheme;
 import org.openmrs.module.webservices.rest.SimpleObject;
+import org.openmrs.module.webservices.rest.web.response.IllegalRequestException;
 import org.openmrs.module.webservices.rest.web.response.ResourceDoesNotSupportOperationException;
+import org.openmrs.util.Security;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
 
@@ -58,6 +60,10 @@ public class TotpAuthenticationSchemeTest extends BaseWebAuthenticationTest {
 						String k = (String) args[1];
 						String v = (String) args[2];
 						u.setUserProperty(k, v);
+					} else if ("removeUserProperty".equals(method.getName())) {
+						User u = (User) args[0];
+						String k = (String) args[1];
+						u.removeUserProperty(k);
 					}
 					return null;
 				}
@@ -325,5 +331,152 @@ public class TotpAuthenticationSchemeTest extends BaseWebAuthenticationTest {
 	public void shouldAcceptVerificationCodeContainingSpaces() {
 		boolean isValid = authenticationScheme.verifyCode("123456", " 123 456 ");
 		assertThat(isValid, equalTo(true));
+	}
+	
+	@Test
+	public void shouldRemoveEnrollmentWhenTwoFactorAuthenticated() throws EnrollmentException {
+		Context.setUserContext(new MockUserContext(candidateUser));
+		String secret = "OMRS12345678";
+		candidateUser.setUserProperty(authenticationScheme.getSecretUserPropertyName(), Security.encrypt(secret));
+		request.addHeader("X-Totp-Code", secret);
+		
+		request.getSession().setAttribute(TotpAuthenticationScheme.PENDING_ENROLLMENT_SECRET, "test_secret");
+		request.getSession().setAttribute(TotpAuthenticationScheme.PENDING_ENROLLMENT_TIME, System.currentTimeMillis());
+		
+		authenticationScheme.removeEnrollment(request);
+		
+		assertThat(candidateUser.getUserProperties().containsKey(authenticationScheme.getSecretUserPropertyName()), equalTo(false));
+		assertThat(request.getSession().getAttribute(TotpAuthenticationScheme.PENDING_ENROLLMENT_SECRET), nullValue());
+		assertThat(request.getSession().getAttribute(TotpAuthenticationScheme.PENDING_ENROLLMENT_TIME), nullValue());
+	}
+	
+	@Test
+	public void shouldDeleteEnrollmentAndClearRememberMeTokens() {
+		AuthenticationConfig.setProperty("authentication.scheme", "twoFactor");
+		AuthenticationConfig.setProperty("authentication.scheme.twoFactor.type", MockTwoFactorAuthenticationScheme.class.getName());
+		setRuntimeProperties(AuthenticationConfig.getConfig());
+		
+		Context.setUserContext(new MockUserContext(candidateUser));
+		String secret = "OMRS12345678";
+		candidateUser.setUserProperty(authenticationScheme.getSecretUserPropertyName(), Security.encrypt(secret));
+		candidateUser.setUserProperty(TwoFactorAuthenticationScheme.USER_PROPERTY_SECONDARY_TYPE, "totp");
+		candidateUser.setUserProperty("authentication.twoFactor.rememberMe.series123", "hash:123456");
+		request.addHeader("X-Totp-Code", secret);
+		
+		TwoFactorEnrollmentController controller = new TwoFactorEnrollmentController();
+		SimpleObject result = controller.deleteEnrollment("totp", request);
+		
+		assertThat(result, notNullValue());
+		assertThat(result.get("success"), equalTo(true));
+		assertThat(candidateUser.getUserProperties().containsKey(authenticationScheme.getSecretUserPropertyName()), equalTo(false));
+		assertThat(candidateUser.getUserProperties().containsKey(TwoFactorAuthenticationScheme.USER_PROPERTY_SECONDARY_TYPE), equalTo(false));
+		assertThat(candidateUser.getUserProperties().containsKey("authentication.twoFactor.rememberMe.series123"), equalTo(false));
+	}
+	
+	@Test
+	public void shouldThrowExceptionUnauthenticatedInRemoveEnrollment() {
+		Context.setUserContext(new UserContext(null));
+		
+		assertThrows(APIAuthenticationException.class, () -> {
+			authenticationScheme.removeEnrollment(request);
+		});
+	}
+	
+	@Test
+	public void shouldThrowExceptionIfNoSecretConfiguredInRemoveEnrollment() {
+		Context.setUserContext(new MockUserContext(candidateUser));
+		
+		EnrollmentException e = assertThrows(EnrollmentException.class, () -> {
+			authenticationScheme.removeEnrollment(request);
+		});
+		
+		assertThat(e.getMessage(), equalTo("authentication.error.noSecretConfiguredForUser"));
+	}
+	
+	@Test
+	public void shouldKeepRemainingSecondarySchemesWhenOneIsDeleted() {
+		AuthenticationConfig.setProperty("authentication.scheme", "twoFactor");
+		AuthenticationConfig.setProperty("authentication.scheme.twoFactor.type", MockTwoFactorAuthenticationScheme.class.getName());
+		setRuntimeProperties(AuthenticationConfig.getConfig());
+		
+		Context.setUserContext(new MockUserContext(candidateUser));
+		String secret = "OMRS12345678";
+		candidateUser.setUserProperty(authenticationScheme.getSecretUserPropertyName(), Security.encrypt(secret));
+		candidateUser.setUserProperty(TwoFactorAuthenticationScheme.USER_PROPERTY_SECONDARY_TYPE, "totp,email");
+		request.addHeader("X-Totp-Code", secret);
+		
+		TwoFactorEnrollmentController controller = new TwoFactorEnrollmentController();
+		SimpleObject result = controller.deleteEnrollment("totp", request);
+		
+		assertThat(result, notNullValue());
+		assertThat(result.get("success"), equalTo(true));
+		assertThat(candidateUser.getUserProperties().containsKey(authenticationScheme.getSecretUserPropertyName()), equalTo(false));
+		assertThat(candidateUser.getUserProperty(TwoFactorAuthenticationScheme.USER_PROPERTY_SECONDARY_TYPE), equalTo("email"));
+	}
+	
+	@Test
+	public void shouldThrowExceptionIfCodeIsMissingInRemoveEnrollment() {
+		Context.setUserContext(new MockUserContext(candidateUser));
+		candidateUser.setUserProperty(authenticationScheme.getSecretUserPropertyName(), Security.encrypt("OMRS12345678"));
+		
+		EnrollmentException e = assertThrows(EnrollmentException.class, () -> {
+			authenticationScheme.removeEnrollment(request);
+		});
+		
+		assertThat(e.getMessage(), equalTo("authentication.error.requiredVerificationCode"));
+		assertThat(candidateUser.getUserProperties().containsKey(authenticationScheme.getSecretUserPropertyName()), equalTo(true));
+	}
+	
+	@Test
+	public void shouldThrowExceptionIfCodeIsInvalidInRemoveEnrollment() {
+		Context.setUserContext(new MockUserContext(candidateUser));
+		candidateUser.setUserProperty(authenticationScheme.getSecretUserPropertyName(), Security.encrypt("OMRS12345678"));
+		request.addHeader("X-Totp-Code", "invalid_code");
+		
+		EnrollmentException e = assertThrows(EnrollmentException.class, () -> {
+			authenticationScheme.removeEnrollment(request);
+		});
+		assertThat(e.getMessage(), equalTo("authentication.error.invalidCodeEntered"));
+		assertThat(candidateUser.getUserProperties().containsKey(authenticationScheme.getSecretUserPropertyName()), equalTo(true));
+	}
+	
+	@Test
+	public void shouldRejectDeleteEnrollmentWhenCodeIsInvalid() {
+		AuthenticationConfig.setProperty("authentication.scheme", "twoFactor");
+		AuthenticationConfig.setProperty("authentication.scheme.twoFactor.type", MockTwoFactorAuthenticationScheme.class.getName());
+		setRuntimeProperties(AuthenticationConfig.getConfig());
+		
+		Context.setUserContext(new MockUserContext(candidateUser));
+		candidateUser.setUserProperty(authenticationScheme.getSecretUserPropertyName(), Security.encrypt("OMRS12345678"));
+		candidateUser.setUserProperty(TwoFactorAuthenticationScheme.USER_PROPERTY_SECONDARY_TYPE, "totp");
+		candidateUser.setUserProperty("authentication.twoFactor.rememberMe.series123", "hash:123456");
+		request.addHeader("X-Totp-Code", "invalid_code");
+		
+		TwoFactorEnrollmentController controller = new TwoFactorEnrollmentController();
+		
+		IllegalRequestException e = assertThrows(IllegalRequestException.class, () -> {
+			controller.deleteEnrollment("totp", request);
+		});
+		
+		assertThat(e.getMessage(), equalTo("authentication.error.invalidCodeEntered"));
+		assertThat(candidateUser.getUserProperties().containsKey(authenticationScheme.getSecretUserPropertyName()), equalTo(true));
+		assertThat(candidateUser.getUserProperty(TwoFactorAuthenticationScheme.USER_PROPERTY_SECONDARY_TYPE), equalTo("totp"));
+		assertThat(candidateUser.getUserProperties().containsKey("authentication.twoFactor.rememberMe.series123"), equalTo(true));
+	}
+	
+	@Test
+	public void shouldUseConfiguredHeaderNameInRemoveEnrollment() throws EnrollmentException {
+		AuthenticationConfig.setProperty("authentication.scheme.totp.config.codeHeader", "X-Custom-Otp");
+		setRuntimeProperties(AuthenticationConfig.getConfig());
+		MockTotpAuthenticationScheme customScheme = (MockTotpAuthenticationScheme) AuthenticationConfig.getAuthenticationScheme();
+		
+		Context.setUserContext(new MockUserContext(candidateUser));
+		String secret = "OMRS12345678";
+		candidateUser.setUserProperty(authenticationScheme.getSecretUserPropertyName(), Security.encrypt(secret));
+		request.addHeader("X-Custom-Otp", secret);
+		
+		customScheme.removeEnrollment(request);
+		
+		assertThat(candidateUser.getUserProperties().containsKey(authenticationScheme.getSecretUserPropertyName()), equalTo(false));
 	}
 }

@@ -35,10 +35,13 @@ import org.openmrs.module.authentication.AuthenticationCredentials;
 import org.openmrs.module.authentication.AuthenticationUtil;
 import org.openmrs.module.authentication.EnrollmentException;
 import org.openmrs.module.authentication.UserLogin;
+import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.util.Security;
 
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpSession;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
@@ -315,5 +318,58 @@ public class TotpAuthenticationScheme extends WebAuthenticationScheme implements
 	
 	protected void saveSecretToUserProperties(User user, String encryptedSecret) {
 		Context.getUserService().setUserProperty(user, getSecretUserPropertyName(), encryptedSecret);
+	}
+	
+	/**
+	 * Verifies the current TOTP code from the configured header and removes the user's configured
+	 * TOTP secret by un-enrolling them from TOTP two-factor authentication.
+	 * Also, removes any in-progress pending enrollment session attributes.
+	 */
+	@Override
+	public void removeEnrollment(HttpServletRequest request) throws EnrollmentException {
+		User user = Context.getAuthenticatedUser();
+		if (user == null) {
+			throw new APIAuthenticationException("authentication.error.mustBeAuthenticatedToEnroll");
+		}
+		
+		Locale locale = Context.getLocale();
+		Context.addProxyPrivilege(PrivilegeConstants.GET_USERS);
+		try {
+			Context.refreshAuthenticatedUser();
+		} finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.GET_USERS);
+			Context.setLocale(locale);
+		}
+		
+		user = Context.getAuthenticatedUser();
+		
+		if (isUserConfigurationRequired(user)) {
+			throw new EnrollmentException("authentication.error.noSecretConfiguredForUser");
+		}
+		
+		String headerName = StringUtils.isNotBlank(codeHeader) ? codeHeader : "X-Totp-Code";
+		String code = request == null ? null : request.getHeader(headerName);
+		
+		if (StringUtils.isBlank(code)) {
+			throw new EnrollmentException("authentication.error.requiredVerificationCode");
+		}
+		
+		if (!verifyCode(Security.decrypt(user.getUserProperty(getSecretUserPropertyName())), code)) {
+			throw new EnrollmentException("authentication.error.invalidCodeEntered");
+		}
+		
+		removeSecretFromUserProperties(user);
+		
+		if (request != null) {
+			HttpSession session = request.getSession(false);
+			if (session != null) {
+				session.removeAttribute(PENDING_ENROLLMENT_SECRET);
+				session.removeAttribute(PENDING_ENROLLMENT_TIME);
+			}
+		}
+	}
+	
+	protected void removeSecretFromUserProperties(User user) {
+		Context.getUserService().removeUserProperty(user, getSecretUserPropertyName());
 	}
 }
