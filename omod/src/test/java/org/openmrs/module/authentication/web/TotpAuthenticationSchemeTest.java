@@ -1,5 +1,6 @@
 package org.openmrs.module.authentication.web;
 
+import org.apache.commons.lang.StringUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -340,6 +341,30 @@ public class TotpAuthenticationSchemeTest extends BaseWebAuthenticationTest {
 		Context.setUserContext(new MockUserContext(staleUser, refreshedUser));
 		Map<String, Object> result = authenticationScheme.initiateEnrollment(request);
 		assertThat(result.get("secret"), notNullValue());
+	}
+
+	@Test
+	public void shouldRefreshAuthenticatedUserBeforeVerifyingEnrollment() {
+		String secretName = authenticationScheme.getSecretUserPropertyName();
+		String existingSecret = "secret-added-in-another-session";
+		User staleUser = new User();
+		User refreshedUser = new User();
+		refreshedUser.setUserProperty(secretName, existingSecret);
+		Context.setUserContext(new MockUserContext(staleUser, refreshedUser));
+		String pendingSecret = "OMRS12345678";
+
+		request.getSession().setAttribute(TotpAuthenticationScheme.PENDING_ENROLLMENT_SECRET, pendingSecret);
+		request.getSession().setAttribute(TotpAuthenticationScheme.PENDING_ENROLLMENT_TIME, System.currentTimeMillis());
+		SimpleObject payload = new SimpleObject();
+		payload.put("code", pendingSecret);
+
+		EnrollmentException e = assertThrows(EnrollmentException.class, () -> {
+			authenticationScheme.verifyEnrollment(payload, request);
+		});
+
+		assertThat(e.getMessage(), equalTo("authentication.error.secretAlreadyConfigured"));
+		assertThat(refreshedUser.getUserProperty(secretName), equalTo(existingSecret));
+		assertThat(StringUtils.isBlank(staleUser.getUserProperty(secretName)), equalTo(true));
 	}
 
 	@Test
