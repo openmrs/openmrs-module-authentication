@@ -35,10 +35,12 @@ import org.openmrs.module.authentication.AuthenticationCredentials;
 import org.openmrs.module.authentication.AuthenticationUtil;
 import org.openmrs.module.authentication.EnrollmentException;
 import org.openmrs.module.authentication.UserLogin;
+import org.openmrs.util.PrivilegeConstants;
 import org.openmrs.util.Security;
 
 import javax.servlet.http.HttpServletRequest;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
@@ -236,7 +238,7 @@ public class TotpAuthenticationScheme extends WebAuthenticationScheme implements
 	 */
 	@Override
 	public Map<String, Object> initiateEnrollment(HttpServletRequest request) throws EnrollmentException {
-		User user = Context.getAuthenticatedUser();
+		User user = refreshAuthenticatedUser();
 		
 		if (user == null) {
 			throw new APIAuthenticationException("authentication.error.mustBeAuthenticatedToEnroll");
@@ -264,7 +266,7 @@ public class TotpAuthenticationScheme extends WebAuthenticationScheme implements
 	 */
 	@Override
 	public void verifyEnrollment(Map<String, Object> payload, HttpServletRequest request) throws EnrollmentException {
-		User user = Context.getAuthenticatedUser();
+		User user = refreshAuthenticatedUser();
 		
 		if (user == null) {
 			throw new APIAuthenticationException("authentication.error.mustBeAuthenticatedToEnroll");
@@ -308,11 +310,28 @@ public class TotpAuthenticationScheme extends WebAuthenticationScheme implements
 		request.getSession().removeAttribute(PENDING_ENROLLMENT_TIME);
 	}
 	
+	/**
+	 * Reloads the authenticated user, as the user cached at login may be stale if modified from another session.
+	 */
+	protected User refreshAuthenticatedUser() {
+		Locale locale = Context.getLocale();
+		try {
+			Context.addProxyPrivilege(PrivilegeConstants.GET_USERS);
+			Context.refreshAuthenticatedUser();
+		}
+		finally {
+			Context.removeProxyPrivilege(PrivilegeConstants.GET_USERS);
+			// the refresh resets the locale to the user's default
+			Context.getUserContext().setLocale(locale);
+		}
+		return Context.getAuthenticatedUser();
+	}
+
 	protected void saveSecret(User user, String secret) {
 		String encryptedSecret = Security.encrypt(secret);
 		saveSecretToUserProperties(user, encryptedSecret);
 	}
-	
+
 	protected void saveSecretToUserProperties(User user, String encryptedSecret) {
 		Context.getUserService().setUserProperty(user, getSecretUserPropertyName(), encryptedSecret);
 	}

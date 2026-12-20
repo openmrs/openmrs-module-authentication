@@ -1,5 +1,6 @@
 package org.openmrs.module.authentication.web;
 
+import org.apache.commons.lang.StringUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
 
 import java.lang.reflect.Proxy;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -309,16 +311,68 @@ public class TotpAuthenticationSchemeTest extends BaseWebAuthenticationTest {
 	}
 	
 	private static class MockUserContext extends UserContext {
-		private final User user;
+		private User user;
+		private final User refreshedUser;
 		public MockUserContext(User user) {
+			this(user, user);
+		}
+		public MockUserContext(User staleUser, User refreshedUser) {
 			super(null);
-			this.user = user;
+			this.user = staleUser;
+			this.refreshedUser = refreshedUser;
 		}
 		
 		@Override
 		public User getAuthenticatedUser() {
 			return user;
 		}
+		@Override
+		public void refreshAuthenticatedUser() {
+			user = refreshedUser;
+			setLocale(Locale.ENGLISH);
+		}
+	}
+
+	@Test
+	public void shouldRefreshAuthenticatedUserBeforeInitiatingEnrollment() throws EnrollmentException {
+		User staleUser = new User();
+		staleUser.setUserProperty(authenticationScheme.getSecretUserPropertyName(), "secret-added-in-another-session");
+		User refreshedUser = new User();
+		Context.setUserContext(new MockUserContext(staleUser, refreshedUser));
+		Map<String, Object> result = authenticationScheme.initiateEnrollment(request);
+		assertThat(result.get("secret"), notNullValue());
+	}
+
+	@Test
+	public void shouldRefreshAuthenticatedUserBeforeVerifyingEnrollment() {
+		String secretName = authenticationScheme.getSecretUserPropertyName();
+		String existingSecret = "secret-added-in-another-session";
+		User staleUser = new User();
+		User refreshedUser = new User();
+		refreshedUser.setUserProperty(secretName, existingSecret);
+		Context.setUserContext(new MockUserContext(staleUser, refreshedUser));
+		String pendingSecret = "OMRS12345678";
+
+		request.getSession().setAttribute(TotpAuthenticationScheme.PENDING_ENROLLMENT_SECRET, pendingSecret);
+		request.getSession().setAttribute(TotpAuthenticationScheme.PENDING_ENROLLMENT_TIME, System.currentTimeMillis());
+		SimpleObject payload = new SimpleObject();
+		payload.put("code", pendingSecret);
+
+		EnrollmentException e = assertThrows(EnrollmentException.class, () -> {
+			authenticationScheme.verifyEnrollment(payload, request);
+		});
+
+		assertThat(e.getMessage(), equalTo("authentication.error.secretAlreadyConfigured"));
+		assertThat(refreshedUser.getUserProperty(secretName), equalTo(existingSecret));
+		assertThat(StringUtils.isBlank(staleUser.getUserProperty(secretName)), equalTo(true));
+	}
+
+	@Test
+	public void shouldPreserveSessionLocaleWhenRefreshingAuthenticatedUser() {
+		Context.setUserContext(new MockUserContext(candidateUser, candidateUser));
+		Context.getUserContext().setLocale(Locale.FRENCH);
+		authenticationScheme.refreshAuthenticatedUser();
+		assertThat(Context.getLocale(), equalTo(Locale.FRENCH));
 	}
 	
 	@Test
