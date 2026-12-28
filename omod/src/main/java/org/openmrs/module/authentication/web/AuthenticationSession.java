@@ -104,6 +104,12 @@ public class AuthenticationSession {
                 log.warn("IP Address change detected: '" + userLogin.getIpAddress() + "' -> '" + request.getRemoteAddr() + "'");
             }
             userLogin.setIpAddress(request.getRemoteAddr());
+            // Re-set the UserLogin so an in-place change during this request is flushed to a distributed
+            // HTTP session (openmrs-core TRUNK-6415): Spring Session's default SaveMode persists only
+            // attributes explicitly set, so a mutation without a set would not replicate and multi-factor
+            // login could not complete on another node. Scoped to the request path, so the session
+            // listeners (which pass no request) never write to a session that is being created or destroyed.
+            session.setAttribute(AUTHENTICATION_USER_LOGIN, userLogin);
         }
     }
 
