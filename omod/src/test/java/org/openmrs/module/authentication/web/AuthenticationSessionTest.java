@@ -73,6 +73,45 @@ public class AuthenticationSessionTest extends BaseWebAuthenticationTest {
 	}
 
 	@Test
+	public void shouldReSetTheUserLoginOnARequestSoAnInPlaceChangeIsFlushed() {
+		boolean[] userLoginReset = { false };
+		MockHttpSession session = recordingSession(userLoginReset);
+		setUserLogin(session, new UserLogin());
+		MockHttpServletRequest request = newGetRequest("/", "192.168.1.1");
+		request.setSession(session);
+		userLoginReset[0] = false;
+
+		new AuthenticationSession(request, newResponse());
+
+		assertThat(userLoginReset[0], is(true));
+	}
+
+	@Test
+	public void shouldNotReSetAnExistingUserLoginWithoutARequestSoSessionTeardownDoesNotWrite() {
+		boolean[] userLoginReset = { false };
+		MockHttpSession session = recordingSession(userLoginReset);
+		setUserLogin(session, new UserLogin());
+		userLoginReset[0] = false;
+
+		new AuthenticationSession(session);
+
+		assertThat(userLoginReset[0], is(false));
+	}
+
+	private MockHttpSession recordingSession(boolean[] userLoginReset) {
+		return new MockHttpSession() {
+
+			@Override
+			public void setAttribute(String name, Object value) {
+				super.setAttribute(name, value);
+				if (AuthenticationSession.AUTHENTICATION_USER_LOGIN.equals(name)) {
+					userLoginReset[0] = true;
+				}
+			}
+		};
+	}
+
+	@Test
 	public void shouldGetIpAddressFromSessionIfExists() {
 		MockHttpSession session = newSession("testing");
 		UserLogin ctx = new UserLogin();
